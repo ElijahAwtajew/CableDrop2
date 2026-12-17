@@ -1,0 +1,3256 @@
+name: Build CableDrop
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    name: Build iOS (Unsigned IPA)
+    runs-on: macos-26
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Print active Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate --spec project.yml
+
+      - name: Build unsigned Release iOS app
+        run: |
+          xcodebuild \
+            -project ios/CableDrop.xcodeproj \
+            -scheme CableDrop \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath ios/build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package Payload/CableDrop.app into CableDrop.ipa
+        run: |
+          mkdir -p ios/ipa/Payload
+          cp -R ios/build/Build/Products/Release-iphoneos/CableDrop.app ios/ipa/Payload/
+          (cd ios/ipa && zip -r -y ../CableDrop.ipa Payload)
+          ls -lh ios/CableDrop.ipa
+
+      - name: Upload iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CableDrop-iOS
+          path: ios/CableDrop.ipa
+          if-no-files-found: error
+
+  build-windows:
+    name: Build Windows (win-x64 Single-File)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish CableDrop.exe
+        shell: pwsh
+        run: |
+          dotnet publish windows/CableDrop/CableDrop.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
+            -o windows/publish
+          Get-Item windows/publish/CableDrop.exe
+
+      - name: Upload Windows EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CableDrop-Windows
+          path: windows/publish/CableDrop.exe
+          if-no-files-found: error
+```
+
+===FILE: ios/project.yml===
+```yaml
+name: CableDrop
+options:
+  bundleIdPrefix: com.cabledrop
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    SUPPORTS_MACCATALYST: NO
+    SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+
+targets:
+  CableDrop:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: CableDrop
+        excludes:
+          - Info.plist
+    settings:
+      base:
+        PRODUCT_NAME: CableDrop
+        PRODUCT_BUNDLE_IDENTIFIER: com.cabledrop.ios
+        INFOPLIST_FILE: CableDrop/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/Frameworks"
+    scheme:
+      testTargets: []
+```
+
+===FILE: ios/CableDrop/Info.plist===
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleDisplayName</key>
+	<string>CableDrop</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>CableDrop saves received photos and videos to your Photo Library in original unedited quality.</string>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+	</dict>
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>UILaunchScreen</key>
+	<dict/>
+	<key>UIRequiredDeviceCapabilities</key>
+	<array>
+		<string>arm64</string>
+	</array>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+</dict>
+</plist>
+```
+
+===FILE: ios/CableDrop/Assets.xcassets/Contents.json===
+```json
+{
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}
+```
+
+===FILE: ios/CableDrop/Assets.xcassets/AccentColor.colorset/Contents.json===
+```json
+{
+  "colors" : [
+    {
+      "color" : {
+        "color-space" : "srgb",
+        "components" : {
+          "alpha" : "1.000",
+          "blue" : "0.960",
+          "green" : "0.478",
+          "red" : "0.000"
+        }
+      },
+      "idiom" : "universal"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}
+```
+
+===FILE: ios/CableDrop/Assets.xcassets/AppIcon.appiconset/Contents.json===
+```json
+{
+  "images" : [
+    {
+      "idiom" : "universal",
+      "platform" : "ios",
+      "size" : "1024x1024"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}
+```
+
+===FILE: ios/CableDrop/Protocol/WireProtocol.swift===
+```swift
+import Foundation
+
+enum WireProtocol {
+    static let magic: UInt32 = 0x43445250 // "CDRP"
+    static let version: UInt16 = 1
+    static let usbPort: UInt16 = 23456
+    static let headerSize: Int = 9
+    static let defaultChunkSize: Int = 2 * 1024 * 1024 // 2 MB
+    static let maxChunkSize: Int = 4 * 1024 * 1024     // 4 MB
+    static let socketBufferSize: Int = 4 * 1024 * 1024 // 4 MB
+    static let maxPayloadLength: UInt32 = UInt32(maxChunkSize + 64)
+}
+
+enum WireError: LocalizedError {
+    case invalidMagic(UInt32)
+    case unknownFrameType(UInt8)
+    case payloadTooLarge(UInt32)
+    case truncatedPayload
+    case invalidUTF8
+    case unsupportedVersion(UInt16)
+    case unexpectedFrame(expected: String, actual: FrameType)
+    case protocolViolation(String)
+    case remoteCancelled(String)
+    case connectionClosed
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidMagic(let value):
+            return String(format: "Invalid frame magic: 0x%08X", value)
+        case .unknownFrameType(let raw):
+            return String(format: "Unknown frame type: 0x%02X", raw)
+        case .payloadTooLarge(let length):
+            return "Payload exceeds limit: \(length) bytes"
+        case .truncatedPayload:
+            return "Truncated binary frame payload"
+        case .invalidUTF8:
+            return "Invalid UTF-8 string in binary frame"
+        case .unsupportedVersion(let version):
+            return "Unsupported protocol version: \(version)"
+        case .unexpectedFrame(let expected, let actual):
+            return "Unexpected frame \(actual) (expected \(expected))"
+        case .protocolViolation(let detail):
+            return "Protocol error: \(detail)"
+        case .remoteCancelled(let reason):
+            return reason.isEmpty ? "Transfer cancelled by peer" : "Peer cancelled: \(reason)"
+        case .connectionClosed:
+            return "USB connection closed"
+        }
+    }
+}
+
+enum FrameType: UInt8, CustomStringConvertible, Sendable {
+    case hello = 0x01
+    case batchStart = 0x02
+    case batchAck = 0x03
+    case fileOffer = 0x04
+    case fileAccept = 0x05
+    case fileStart = 0x06
+    case fileChunk = 0x07
+    case fileEnd = 0x08
+    case fileAck = 0x09
+    case batchEnd = 0x0A
+    case cancel = 0x0B
+    case ping = 0x0C
+    case pong = 0x0D
+
+    var description: String {
+        switch self {
+        case .hello: return "HELLO"
+        case .batchStart: return "BATCH_START"
+        case .batchAck: return "BATCH_ACK"
+        case .fileOffer: return "FILE_OFFER"
+        case .fileAccept: return "FILE_ACCEPT"
+        case .fileStart: return "FILE_START"
+        case .fileChunk: return "FILE_CHUNK"
+        case .fileEnd: return "FILE_END"
+        case .fileAck: return "FILE_ACK"
+        case .batchEnd: return "BATCH_END"
+        case .cancel: return "CANCEL"
+        case .ping: return "PING"
+        case .pong: return "PONG"
+        }
+    }
+}
+
+enum PlatformType: UInt8, Sendable {
+    case iOS = 0x01
+    case windows = 0x02
+
+    var displayName: String {
+        switch self {
+        case .iOS: return "iPhone"
+        case .windows: return "Windows PC"
+        }
+    }
+}
+
+enum BatchAckStatus: UInt8, Sendable {
+    case accepted = 0x00
+    case busy = 0x01
+}
+
+enum FileDecision: UInt8, Sendable {
+    case accept = 0x00
+    case skip = 0x01
+    case reject = 0x02
+}
+
+enum FileAckStatus: UInt8, Sendable {
+    case ok = 0x00
+    case hashMismatch = 0x01
+    case ioError = 0x02
+}
+
+enum BatchEndStatus: UInt8, Sendable {
+    case completed = 0x00
+    case cancelled = 0x01
+}
+
+struct WireFrame: Sendable {
+    let type: FrameType
+    let payload: Data
+
+    func encode() -> Data {
+        var writer = BinaryWriter(capacity: WireProtocol.headerSize + payload.count)
+        writer.writeUInt32(WireProtocol.magic)
+        writer.writeUInt8(type.rawValue)
+        writer.writeUInt32(UInt32(payload.count))
+        writer.writeData(payload)
+        return writer.data
+    }
+
+    static func decodeHeader(_ header: Data) throws -> (FrameType, UInt32) {
+        var reader = BinaryReader(data: header)
+        let magic = try reader.readUInt32()
+        guard magic == WireProtocol.magic else {
+            throw WireError.invalidMagic(magic)
+        }
+        let rawType = try reader.readUInt8()
+        guard let type = FrameType(rawValue: rawType) else {
+            throw WireError.unknownFrameType(rawType)
+        }
+        let length = try reader.readUInt32()
+        guard length <= WireProtocol.maxPayloadLength else {
+            throw WireError.payloadTooLarge(length)
+        }
+        return (type, length)
+    }
+}
+
+// MARK: - Big-Endian Binary Writer / Reader
+
+struct BinaryWriter {
+    private(set) var data: Data
+
+    init(capacity: Int = 64) {
+        self.data = Data()
+        self.data.reserveCapacity(capacity)
+    }
+
+    mutating func writeUInt8(_ value: UInt8) {
+        data.append(value)
+    }
+
+    mutating func writeUInt16(_ value: UInt16) {
+        var be = value.bigEndian
+        withUnsafeBytes(of: &be) { data.append(contentsOf: $0) }
+    }
+
+    mutating func writeUInt32(_ value: UInt32) {
+        var be = value.bigEndian
+        withUnsafeBytes(of: &be) { data.append(contentsOf: $0) }
+    }
+
+    mutating func writeUInt64(_ value: UInt64) {
+        var be = value.bigEndian
+        withUnsafeBytes(of: &be) { data.append(contentsOf: $0) }
+    }
+
+    mutating func writeInt64(_ value: Int64) {
+        writeUInt64(UInt64(bitPattern: value))
+    }
+
+    mutating func writeData(_ bytes: Data) {
+        data.append(bytes)
+    }
+
+    mutating func writeUUID(_ uuid: UUID) {
+        var raw = uuid.uuid
+        withUnsafeBytes(of: &raw) { data.append(contentsOf: $0) }
+    }
+
+    mutating func writeStringUInt16(_ string: String) {
+        let utf8 = Data(string.utf8)
+        let clampedCount = min(utf8.count, Int(UInt16.max))
+        writeUInt16(UInt16(clampedCount))
+        data.append(utf8.prefix(clampedCount))
+    }
+}
+
+struct BinaryReader {
+    private let data: Data
+    private var offset: Int = 0
+
+    init(data: Data) {
+        self.data = data
+    }
+
+    var remainingCount: Int {
+        data.count - offset
+    }
+
+    mutating func readUInt8() throws -> UInt8 {
+        guard offset + 1 <= data.count else { throw WireError.truncatedPayload }
+        let value = data.withUnsafeBytes { ptr in
+            ptr.loadUnaligned(fromByteOffset: offset, as: UInt8.self)
+        }
+        offset += 1
+        return value
+    }
+
+    mutating func readUInt16() throws -> UInt16 {
+        guard offset + 2 <= data.count else { throw WireError.truncatedPayload }
+        let raw = data.withUnsafeBytes { ptr in
+            ptr.loadUnaligned(fromByteOffset: offset, as: UInt16.self)
+        }
+        offset += 2
+        return UInt16(bigEndian: raw)
+    }
+
+    mutating func readUInt32() throws -> UInt32 {
+        guard offset + 4 <= data.count else { throw WireError.truncatedPayload }
+        let raw = data.withUnsafeBytes { ptr in
+            ptr.loadUnaligned(fromByteOffset: offset, as: UInt32.self)
+        }
+        offset += 4
+        return UInt32(bigEndian: raw)
+    }
+
+    mutating func readUInt64() throws -> UInt64 {
+        guard offset + 8 <= data.count else { throw WireError.truncatedPayload }
+        let raw = data.withUnsafeBytes { ptr in
+            ptr.loadUnaligned(fromByteOffset: offset, as: UInt64.self)
+        }
+        offset += 8
+        return UInt64(bigEndian: raw)
+    }
+
+    mutating func readInt64() throws -> Int64 {
+        Int64(bitPattern: try readUInt64())
+    }
+
+    mutating func readBytes(_ count: Int) throws -> Data {
+        guard count >= 0, offset + count <= data.count else { throw WireError.truncatedPayload }
+        let result = data.withUnsafeBytes { ptr in
+            Data(bytes: ptr.baseAddress!.advanced(by: offset), count: count)
+        }
+        offset += count
+        return result
+    }
+
+    mutating func readRemainingBytes() -> Data {
+        guard offset < data.count else { return Data() }
+        let count = data.count - offset
+        let result = data.withUnsafeBytes { ptr in
+            Data(bytes: ptr.baseAddress!.advanced(by: offset), count: count)
+        }
+        offset = data.count
+        return result
+    }
+
+    mutating func readUUID() throws -> UUID {
+        let bytes = try readBytes(16)
+        let tuple: uuid_t = bytes.withUnsafeBytes { ptr in
+            ptr.loadUnaligned(as: uuid_t.self)
+        }
+        return UUID(uuid: tuple)
+    }
+
+    mutating func readStringUInt16() throws -> String {
+        let length = Int(try readUInt16())
+        let bytes = try readBytes(length)
+        guard let str = String(data: bytes, encoding: .utf8) else {
+            throw WireError.invalidUTF8
+        }
+        return str
+    }
+}
+
+// MARK: - Typed Frame Payloads
+
+struct HelloPayload: Sendable {
+    let version: UInt16
+    let platform: PlatformType
+    let deviceName: String
+
+    func toFrame() -> WireFrame {
+        var writer = BinaryWriter(capacity: 5 + deviceName.utf8.count)
+        writer.writeUInt16(version)
+        writer.writeUInt8(platform.rawValue)
+        writer.writeStringUInt16(deviceName)
+        return WireFrame(type: .hello, payload: writer.data)
+    }
+
+    static func decode(from payload: Data) throws -> HelloPayload {
+        var reader = BinaryReader(data: payload)
+        let version = try reader.readUInt16()
+        let rawPlatform = try reader.readUInt8()
+        let platform = PlatformType(rawValue: rawPlatform) ?? .windows
+        let name = try reader.readStringUInt16()
+        return HelloPayload(version: version, platform: platform, deviceName: name)
+    }
+}
+
+struct BatchStartPayload: Sendable {
+    let batchId: UUID
+    let fileCount: UInt32
+    let totalBytes: UInt64
+
+    func toFrame() -> WireFrame {
+        var writer = BinaryWriter(capacity: 28)
+        writer.writeUUID(batchId)
+        writer.writeUInt32(fileCount)
+        writer.writeUInt64(totalBytes)
+        return WireFrame(type: .batchStart, payload: writer.data)
+    }
+
+    static func decode(from payload: Data) throws -> BatchStartPayload {
+        var reader = BinaryReader(data: payload)
+        return BatchStartPayload(
+            batchId: try reader.readUUID(),
+            fileCount: try reader.readUInt32(),
+            totalBytes: try reader.readUInt64()
+        )
+    }
+}
+
+struct BatchAckPayload: Sendable {
+    let batchId: UUID
+    let status: BatchAckStatus
+
+    func toFrame() -> WireFrame {
+        var writer = BinaryWriter(capacity: 17)
+        writer.writeUUID(batchId)
+        writer.writeUInt8(status.rawValue)
+        return WireFrame(type: .batchAck, payload: writer.data)
+    }
+
+    static func decode(from payload: Data) throws -> BatchAckPayload {
+        var reader = BinaryReader(data: payload)
+        let batchId = try reader.readUUID()
+        let rawStatus = try reader.readUInt8()
+        guard let status = BatchAckStatus(rawValue: rawStatus) else {
+            throw WireError.protocolViolation("Invalid BATCH_ACK status \(rawStatus)")
+        }
+        return BatchAckPayload(batchId: batchId, status: status)
+    }
+}
+
+struct FileOfferPayload: Sendable {
+    let fileIndex: UInt32
+    let fileSize: UInt64
+    let modifiedUnixMs: Int64
+    let isDirectory: Bool
+    let relativePath: String
+
+    func toFrame() -> WireFrame {
+        var writer = BinaryWriter(capacity: 23 + relativePath.utf8.count)
+        writer.writeUInt32(fileIndex)
+        writer.writeUInt64(fileSize)
+        writer.writeInt64(modifiedUnixMs)
+        writer.writeUInt8(isDirectory ? 1 : 0)
+        writer.writeStringUInt16(relativePath)
+        return WireFrame(type: .fileOffer, payload: writer.data)
+    }
+
+    static func decode(from payload: Data) throws -> FileOfferPayload {
+        var reader = BinaryReader(data: payload)
+        return FileOfferPayload(
+            fileIndex: try reader.readUInt32(),
+            fileSize: try reader.readUInt64(),
+            modifiedUnixMs: try reader.readInt64(),
+            isDirectory: (try reader.readUInt8()) != 0,
+            relativePath: try reader.readStringUInt16()
+        )
+    }
+}
+
+struct FileAcceptPayload: Sendable {
+    let fileIndex: UInt32
+    let decision: FileDecision
+    let resumeOffset: UInt64
+    let partialSha256: Data // Always 32 bytes
+
+    static let zeroHash = Data(repeating: 0, count: 32)
+
+    func toFrame() -> WireFrame {
+        var writer = BinaryWriter(capacity: 45)
+        writer.writeUInt32(fileIndex)
+        writer.writeUInt8(decision.rawValue)
+        writer.writeUInt64(resumeOffset)
+        let hashBytes = partialSha256.count == 32 ? partialSha256 : Self.zeroHash
+        writer.writeData(hashBytes)
+        return WireFrame(type: .fileAccept, payload: writer.data)
+    }
+
+    static func decode(from payload: Data) throws -> FileAcceptPayload {
+        var reader = BinaryReader(data: payload)
+        let index = try reader.readUInt32()
+        let rawDecision = try reader.readUInt8()
+        guard let decision = FileDecision(rawValue: rawDecision) else {
+            throw WireError.protocolViolation("Invalid FILE_ACCEPT decision \(rawDecision)")
+        }
+        let resumeOffset = try reader.readUInt64()
+        let hash = try reader.readBytes(32)
+        return FileAcceptPayload(
+            fileIndex: index,
+            decision: decision,
+            resumeOffset: resumeOffset,
+            partialSha256: hash
+        )
+    }
+}
+
+struct FileStartPayload: Sendable {
+    let fileIndex: UInt32
+    let startOffset: UInt64
+
+    func toFrame() -> WireFrame {
+        var writer = BinaryWriter(capacity: 12)
+        writer.writeUInt32(fileIndex)
+        writer.writeUInt64(startOffset)
+        return WireFrame(type: .fileStart, payload: writer.data)
+    }
+
+    static func decode(from payload: Data) throws -> FileStartPayload {
+        var reader = BinaryReader(data: payload)
+        return FileStartPayload(
+            fileIndex: try reader.readUInt32(),
+            startOffset: try reader.readUInt64()
+        )
+    }
+}
+
+struct FileChunkPayload: Sendable {
+    let fileIndex: UInt32
+    let offset: UInt64
+    let data: Data
+
+    func toFrame() -> WireFrame {
+        var writer = BinaryWriter(capacity: 12 + data.count)
+        writer.writeUInt32(fileIndex)
+        writer.writeUInt64(offset)
+        writer.writeData(data)
+        return WireFrame(type: .fileChunk, payload: writer.data)
+    }
+
+    static func decode(from payload: Data) throws -> FileChunkPayload {
+        var reader = BinaryReader(data: payload)
+        let index = try reader.readUInt32()
+        let offset = try reader.readUInt64()
+        let chunkData = reader.readRemainingBytes()
+        return FileChunkPayload(fileIndex: index, offset: offset, data: chunkData)
+    }
+}
+
+struct FileEndPayload: Sendable {
+    let fileIndex: UInt32
+    let sha256: Data // Always 32 bytes
+
+    func toFrame() -> WireFrame {
+        var writer = BinaryWriter(capacity: 36)
+        writer.writeUInt32(fileIndex)
+        writer.writeData(sha256)
+        return WireFrame(type: .fileEnd, payload: writer.data)
+    }
+
+    static func decode(from payload: Data) throws -> FileEndPayload {
+        var reader = BinaryReader(data: payload)
+        return FileEndPayload(
+            fileIndex: try reader.readUInt32(),
+            sha256: try reader.readBytes(32)
+        )
+    }
+}
+
+struct FileAckPayload: Sendable {
+    let fileIndex: UInt32
+    let status: FileAckStatus
+
+    func toFrame() -> WireFrame {
+        var writer = BinaryWriter(capacity: 5)
+        writer.writeUInt32(fileIndex)
+        writer.writeUInt8(status.rawValue)
+        return WireFrame(type: .fileAck, payload: writer.data)
+    }
+
+    static func decode(from payload: Data) throws -> FileAckPayload {
+        var reader = BinaryReader(data: payload)
+        let index = try reader.readUInt32()
+        let rawStatus = try reader.readUInt8()
+        guard let status = FileAckStatus(rawValue: rawStatus) else {
+            throw WireError.protocolViolation("Invalid FILE_ACK status \(rawStatus)")
+        }
+        return FileAckPayload(fileIndex: index, status: status)
+    }
+}
+
+struct BatchEndPayload: Sendable {
+    let batchId: UUID
+    let status: BatchEndStatus
+
+    func toFrame() -> WireFrame {
+        var writer = BinaryWriter(capacity: 17)
+        writer.writeUUID(batchId)
+        writer.writeUInt8(status.rawValue)
+        return WireFrame(type: .batchEnd, payload: writer.data)
+    }
+
+    static func decode(from payload: Data) throws -> BatchEndPayload {
+        var reader = BinaryReader(data: payload)
+        let batchId = try reader.readUUID()
+        let rawStatus = try reader.readUInt8()
+        guard let status = BatchEndStatus(rawValue: rawStatus) else {
+            throw WireError.protocolViolation("Invalid BATCH_END status \(rawStatus)")
+        }
+        return BatchEndPayload(batchId: batchId, status: status)
+    }
+}
+
+struct CancelPayload: Sendable {
+    let reason: String
+
+    func toFrame() -> WireFrame {
+        var writer = BinaryWriter(capacity: 2 + reason.utf8.count)
+        writer.writeStringUInt16(reason)
+        return WireFrame(type: .cancel, payload: writer.data)
+    }
+
+    static func decode(from payload: Data) throws -> CancelPayload {
+        var reader = BinaryReader(data: payload)
+        return CancelPayload(reason: try reader.readStringUInt16())
+    }
+}
+
+struct PingPongPayload: Sendable {
+    let timestampMs: Int64
+
+    func toFrame(type: FrameType) -> WireFrame {
+        var writer = BinaryWriter(capacity: 8)
+        writer.writeInt64(timestampMs)
+        return WireFrame(type: type, payload: writer.data)
+    }
+
+    static func decode(from payload: Data) throws -> PingPongPayload {
+        var reader = BinaryReader(data: payload)
+        return PingPongPayload(timestampMs: try reader.readInt64())
+    }
+}
+```
+
+===FILE: ios/CableDrop/Models/TransferModels.swift===
+```swift
+import Foundation
+
+enum ConnectionState: Equatable {
+    case starting
+    case listening
+    case connected(peerName: String, platform: PlatformType)
+    case error(String)
+
+    var isConnected: Bool {
+        if case .connected = self { return true }
+        return false
+    }
+}
+
+enum TransferDirection: String, Sendable {
+    case sending = "Sending to PC"
+    case receiving = "Receiving from PC"
+}
+
+struct OutgoingFileItem: Identifiable, Sendable {
+    let id: UUID
+    let sourceURL: URL
+    let relativePath: String
+    let fileSize: UInt64
+    let modifiedUnixMs: Int64
+    let isDirectory: Bool
+    let isTemporaryStagingFile: Bool
+    let securityScopedRootURL: URL?
+
+    init(
+        id: UUID = UUID(),
+        sourceURL: URL,
+        relativePath: String,
+        fileSize: UInt64,
+        modifiedUnixMs: Int64,
+        isDirectory: Bool,
+        isTemporaryStagingFile: Bool = false,
+        securityScopedRootURL: URL? = nil
+    ) {
+        self.id = id
+        self.sourceURL = sourceURL
+        self.relativePath = relativePath
+        self.fileSize = fileSize
+        self.modifiedUnixMs = modifiedUnixMs
+        self.isDirectory = isDirectory
+        self.isTemporaryStagingFile = isTemporaryStagingFile
+        self.securityScopedRootURL = securityScopedRootURL
+    }
+}
+
+struct ReceivedFileRecord: Identifiable, Hashable, Sendable {
+    let id: UUID
+    let relativePath: String
+    let localURL: URL
+    let fileSize: UInt64
+    let receivedAt: Date
+    let sha256Hex: String?
+    let isPhoto: Bool
+    let isVideo: Bool
+    var savedToPhotos: Bool
+
+    var isMedia: Bool {
+        isPhoto || isVideo
+    }
+
+    var fileName: String {
+        localURL.lastPathComponent
+    }
+}
+
+struct ActiveTransferProgress: Sendable {
+    var direction: TransferDirection
+    var currentFileName: String
+    var currentFileIndex: Int
+    var totalFileCount: Int
+    var currentFileBytes: UInt64
+    var currentFileTotalBytes: UInt64
+    var batchBytesTransferred: UInt64
+    var batchTotalBytes: UInt64
+    var speedBytesPerSec: Double
+    var etaSeconds: Double?
+    var statusMessage: String
+
+    var currentFileFraction: Double {
+        guard currentFileTotalBytes > 0 else { return 1.0 }
+        return min(1.0, Double(currentFileBytes) / Double(currentFileTotalBytes))
+    }
+
+    var batchFraction: Double {
+        guard batchTotalBytes > 0 else { return totalFileCount > 0 ? Double(currentFileIndex) / Double(totalFileCount) : 0 }
+        return min(1.0, Double(batchBytesTransferred) / Double(batchTotalBytes))
+    }
+}
+
+struct LogEntry: Identifiable, Sendable {
+    let id = UUID()
+    let timestamp: Date
+    let message: String
+    let isError: Bool
+}
+
+enum TransferFormatters {
+    static func bytes(_ count: UInt64) -> String {
+        let formatter = ByteCountFormatter()
+        formatter.allowedUnits = [.useBytes, .useKB, .useMB, .useGB, .useTB]
+        formatter.countStyle = .file
+        return formatter.string(fromByteCount: Int64(min(count, UInt64(Int64.max))))
+    }
+
+    static func speedMBps(_ bytesPerSec: Double) -> String {
+        let mbps = bytesPerSec / (1024.0 * 1024.0)
+        if mbps >= 100 {
+            return String(format: "%.0f MB/s", mbps)
+        } else if mbps >= 10 {
+            return String(format: "%.1f MB/s", mbps)
+        } else {
+            return String(format: "%.2f MB/s", mbps)
+        }
+    }
+
+    static func eta(_ seconds: Double?) -> String {
+        guard let seconds, seconds.isFinite, seconds >= 0 else {
+            return "--:--"
+        }
+        let total = Int(seconds.rounded())
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let secs = total % 60
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, secs)
+        }
+        return String(format: "%02d:%02d", minutes, secs)
+    }
+
+    static func hexString(_ data: Data) -> String {
+        data.map { String(format: "%02x", $0) }.joined()
+    }
+}
+```
+
+===FILE: ios/CableDrop/Services/StorageManager.swift===
+```swift
+import CryptoKit
+import Foundation
+import Photos
+import PhotosUI
+import UniformTypeIdentifiers
+
+enum StorageError: LocalizedError {
+    case invalidRelativePath(String)
+    case photoPermissionDenied
+    case mediaExportFailed(String)
+    case photoSaveFailed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidRelativePath(let path):
+            return "Invalid relative path: \(path)"
+        case .photoPermissionDenied:
+            return "Photo Library add permission was denied. Enable it in Settings > CableDrop."
+        case .mediaExportFailed(let detail):
+            return "Failed to prepare media item: \(detail)"
+        case .photoSaveFailed(let detail):
+            return "Failed to save to Photos: \(detail)"
+        }
+    }
+}
+
+final class StorageManager: @unchecked Sendable {
+    static let shared = StorageManager()
+
+    private let fileManager = FileManager.default
+    private let partialDirName = ".cabledrop_partial"
+
+    var documentsDirectory: URL {
+        fileManager.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    }
+
+    var partialDirectory: URL {
+        documentsDirectory.appendingPathComponent(partialDirName, isDirectory: true)
+    }
+
+    var stagingDirectory: URL {
+        fileManager.temporaryDirectory.appendingPathComponent("CableDropStaging", isDirectory: true)
+    }
+
+    private init() {
+        ensureDirectories()
+    }
+
+    func ensureDirectories() {
+        try? fileManager.createDirectory(at: documentsDirectory, withIntermediateDirectories: true)
+        try? fileManager.createDirectory(at: partialDirectory, withIntermediateDirectories: true)
+        try? fileManager.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
+    }
+
+    // MARK: - Path Sanitization & Partial Resume Files
+
+    func sanitizeRelativePath(_ rawPath: String) throws -> String {
+        let normalized = rawPath.replacingOccurrences(of: "\\", with: "/")
+        let components = normalized
+            .split(separator: "/", omittingEmptySubsequences: true)
+            .map(String.init)
+            .filter { $0 != "." && $0 != ".." && !$0.isEmpty }
+
+        guard !components.isEmpty else {
+            throw StorageError.invalidRelativePath(rawPath)
+        }
+        return components.joined(separator: "/")
+    }
+
+    func partialFileURL(relativePath: String, fileSize: UInt64, modifiedUnixMs: Int64) -> URL {
+        ensureDirectories()
+        let keyInput = "\(relativePath)|\(fileSize)|\(modifiedUnixMs)"
+        let digest = SHA256.hash(data: Data(keyInput.utf8))
+        let keyHex = digest.prefix(16).map { String(format: "%02x", $0) }.joined()
+        return partialDirectory.appendingPathComponent("\(keyHex).cdpart", isDirectory: false)
+    }
+
+    func existingFileSize(at url: URL) -> UInt64? {
+        guard let attrs = try? fileManager.attributesOfItem(atPath: url.path),
+              let size = attrs[.size] as? NSNumber else {
+            return nil
+        }
+        return size.uint64Value
+    }
+
+    func computePrefixSHA256(url: URL, length: UInt64) throws -> (hasher: SHA256, digest: Data) {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+
+        var hasher = SHA256()
+        var remaining = length
+
+        while remaining > 0 {
+            let toRead = Int(min(remaining, UInt64(WireProtocol.defaultChunkSize)))
+            let chunk: Data? = try autoreleasepool {
+                try handle.read(upToCount: toRead)
+            }
+            guard let chunk, !chunk.isEmpty else {
+                break
+            }
+            hasher.update(data: chunk)
+            remaining -= UInt64(chunk.count)
+        }
+
+        let snapshot = hasher
+        let digest = Data(snapshot.finalize())
+        return (hasher, digest)
+    }
+
+    func createSubdirectory(relativePath: String) throws -> URL {
+        let clean = try sanitizeRelativePath(relativePath)
+        let dirURL = documentsDirectory.appendingPathComponent(clean, isDirectory: true)
+        try fileManager.createDirectory(at: dirURL, withIntermediateDirectories: true)
+        return dirURL
+    }
+
+    func finalizeReceivedFile(
+        partialURL: URL,
+        relativePath: String,
+        modifiedUnixMs: Int64
+    ) throws -> URL {
+        let clean = try sanitizeRelativePath(relativePath)
+        let desiredURL = documentsDirectory.appendingPathComponent(clean, isDirectory: false)
+        let parentDir = desiredURL.deletingLastPathComponent()
+        try fileManager.createDirectory(at: parentDir, withIntermediateDirectories: true)
+
+        let destinationURL = uniqueDestinationURL(for: desiredURL)
+        try fileManager.moveItem(at: partialURL, to: destinationURL)
+
+        if modifiedUnixMs > 0 {
+            let modDate = Date(timeIntervalSince1970: Double(modifiedUnixMs) / 1000.0)
+            try? fileManager.setAttributes([.modificationDate: modDate], ofItemAtPath: destinationURL.path)
+        }
+        return destinationURL
+    }
+
+    private func uniqueDestinationURL(for desiredURL: URL) -> URL {
+        if !fileManager.fileExists(atPath: desiredURL.path) {
+            return desiredURL
+        }
+        let dir = desiredURL.deletingLastPathComponent()
+        let ext = desiredURL.pathExtension
+        let stem = desiredURL.deletingPathExtension().lastPathComponent
+
+        var counter = 2
+        while true {
+            let candidateName = ext.isEmpty ? "\(stem) (\(counter))" : "\(stem) (\(counter)).\(ext)"
+            let candidate = dir.appendingPathComponent(candidateName, isDirectory: false)
+            if !fileManager.fileExists(atPath: candidate.path) {
+                return candidate
+            }
+            counter += 1
+        }
+    }
+
+    // MARK: - Listing & Deleting Received Files
+
+    func listReceivedFiles(existingRecords: [ReceivedFileRecord] = []) -> [ReceivedFileRecord] {
+        ensureDirectories()
+        let existingByURL = Dictionary(uniqueKeysWithValues: existingRecords.map { ($0.localURL.standardizedFileURL, $0) })
+
+        guard let enumerator = fileManager.enumerator(
+            at: documentsDirectory,
+            includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey, .creationDateKey, .contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return []
+        }
+
+        let docsPath = documentsDirectory.standardizedFileURL.path
+        var results: [ReceivedFileRecord] = []
+
+        for case let fileURL as URL in enumerator {
+            let stdURL = fileURL.standardizedFileURL
+            if stdURL.lastPathComponent == partialDirName {
+                enumerator.skipDescendants()
+                continue
+            }
+
+            guard let values = try? stdURL.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey, .creationDateKey, .contentModificationDateKey]),
+                  values.isDirectory != true else {
+                continue
+            }
+
+            let relPath: String
+            if stdURL.path.hasPrefix(docsPath + "/") {
+                relPath = String(stdURL.path.dropFirst(docsPath.count + 1))
+            } else {
+                relPath = stdURL.lastPathComponent
+            }
+
+            let (isPhoto, isVideo) = classifyMedia(url: stdURL)
+            let existing = existingByURL[stdURL]
+
+            results.append(
+                ReceivedFileRecord(
+                    id: existing?.id ?? UUID(),
+                    relativePath: relPath,
+                    localURL: stdURL,
+                    fileSize: UInt64(max(0, values.fileSize ?? 0)),
+                    receivedAt: existing?.receivedAt ?? values.creationDate ?? values.contentModificationDate ?? Date(),
+                    sha256Hex: existing?.sha256Hex,
+                    isPhoto: isPhoto,
+                    isVideo: isVideo,
+                    savedToPhotos: existing?.savedToPhotos ?? false
+                )
+            )
+        }
+
+        return results.sorted { $0.receivedAt > $1.receivedAt }
+    }
+
+    func deleteReceivedFile(at url: URL) throws {
+        try fileManager.removeItem(at: url)
+    }
+
+    func classifyMedia(url: URL) -> (isPhoto: Bool, isVideo: Bool) {
+        guard let utType = UTType(filenameExtension: url.pathExtension) else {
+            return (false, false)
+        }
+        let isVideo = utType.conforms(to: .movie) || utType.conforms(to: .video)
+        let isPhoto = !isVideo && (utType.conforms(to: .image) || utType.conforms(to: .rawImage))
+        return (isPhoto, isVideo)
+    }
+
+    // MARK: - Save Original-Quality Media to Photo Library
+
+    func saveToPhotoLibrary(url: URL) async throws {
+        let (isPhoto, isVideo) = classifyMedia(url: url)
+        guard isPhoto || isVideo else {
+            throw StorageError.photoSaveFailed("File is not a supported photo or video format.")
+        }
+
+        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        guard status == .authorized || status == .limited else {
+            throw StorageError.photoPermissionDenied
+        }
+
+        let resourceType: PHAssetResourceType = isVideo ? .video : .photo
+        let options = PHAssetResourceCreationOptions()
+        options.originalFilename = url.lastPathComponent
+        options.shouldMoveFile = false
+
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            PHPhotoLibrary.shared().performChanges({
+                let request = PHAssetCreationRequest.forAsset()
+                request.addResource(with: resourceType, fileURL: url, options: options)
+            }, completionHandler: { success, error in
+                if let error {
+                    continuation.resume(throwing: StorageError.photoSaveFailed(error.localizedDescription))
+                } else if success {
+                    continuation.resume(returning: ())
+                } else {
+                    continuation.resume(throwing: StorageError.photoSaveFailed("Unknown Photos save failure."))
+                }
+            })
+        }
+    }
+
+    // MARK: - Preparing Picked Files / Folders
+
+    func prepareDocumentURLs(_ urls: [URL]) -> [OutgoingFileItem] {
+        var items: [OutgoingFileItem] = []
+
+        for rootURL in urls {
+            let didAccess = rootURL.startAccessingSecurityScopedResource()
+            defer {
+                if didAccess {
+                    rootURL.stopAccessingSecurityScopedResource()
+                }
+            }
+
+            let values = try? rootURL.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey])
+            let isDir = values?.isDirectory ?? false
+
+            if !isDir {
+                let size = UInt64(max(0, values?.fileSize ?? 0))
+                let modMs = Int64(((values?.contentModificationDate ?? Date()).timeIntervalSince1970) * 1000.0)
+                items.append(
+                    OutgoingFileItem(
+                        sourceURL: rootURL,
+                        relativePath: rootURL.lastPathComponent,
+                        fileSize: size,
+                        modifiedUnixMs: modMs,
+                        isDirectory: false,
+                        isTemporaryStagingFile: false,
+                        securityScopedRootURL: rootURL
+                    )
+                )
+            } else {
+                let rootName = rootURL.lastPathComponent
+                let rootPath = rootURL.standardizedFileURL.path
+                var foundChild = false
+
+                if let enumerator = fileManager.enumerator(
+                    at: rootURL,
+                    includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey],
+                    options: [.skipsHiddenFiles]
+                ) {
+                    for case let childURL as URL in enumerator {
+                        let stdChild = childURL.standardizedFileURL
+                        guard let childVals = try? stdChild.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey]) else {
+                            continue
+                        }
+                        if childVals.isDirectory == true {
+                            continue
+                        }
+                        foundChild = true
+                        let suffix = stdChild.path.hasPrefix(rootPath + "/")
+                            ? String(stdChild.path.dropFirst(rootPath.count + 1))
+                            : stdChild.lastPathComponent
+                        let relPath = "\(rootName)/\(suffix)"
+                        let size = UInt64(max(0, childVals.fileSize ?? 0))
+                        let modMs = Int64(((childVals.contentModificationDate ?? Date()).timeIntervalSince1970) * 1000.0)
+
+                        items.append(
+                            OutgoingFileItem(
+                                sourceURL: stdChild,
+                                relativePath: relPath,
+                                fileSize: size,
+                                modifiedUnixMs: modMs,
+                                isDirectory: false,
+                                isTemporaryStagingFile: false,
+                                securityScopedRootURL: rootURL
+                            )
+                        )
+                    }
+                }
+
+                if !foundChild {
+                    let modMs = Int64(((values?.contentModificationDate ?? Date()).timeIntervalSince1970) * 1000.0)
+                    items.append(
+                        OutgoingFileItem(
+                            sourceURL: rootURL,
+                            relativePath: rootName,
+                            fileSize: 0,
+                            modifiedUnixMs: modMs,
+                            isDirectory: true,
+                            isTemporaryStagingFile: false,
+                            securityScopedRootURL: rootURL
+                        )
+                    )
+                }
+            }
+        }
+
+        return items
+    }
+
+    // MARK: - Preparing Picked Photos / Videos (Original Unedited Quality)
+
+    func preparePhotoPickerResults(_ results: [PHPickerResult]) async throws -> [OutgoingFileItem] {
+        ensureDirectories()
+        var items: [OutgoingFileItem] = []
+
+        for result in results {
+            let item = try await stageOriginalPhotoPickerItem(result)
+            items.append(item)
+        }
+        return items
+    }
+
+    private func stageOriginalPhotoPickerItem(_ result: PHPickerResult) async throws -> OutgoingFileItem {
+        let provider = result.itemProvider
+        let typeIdentifier = preferredOriginalTypeIdentifier(for: provider)
+
+        return try await withCheckedThrowingContinuation { continuation in
+            provider.loadFileRepresentation(forTypeIdentifier: typeIdentifier) { [weak self] tempURL, error in
+                guard let self else {
+                    continuation.resume(throwing: StorageError.mediaExportFailed("Storage manager unavailable"))
+                    return
+                }
+                if let error {
+                    continuation.resume(throwing: StorageError.mediaExportFailed(error.localizedDescription))
+                    return
+                }
+                guard let tempURL else {
+                    continuation.resume(throwing: StorageError.mediaExportFailed("No file URL returned by Photos picker"))
+                    return
+                }
+
+                do {
+                    let originalFilename = self.resolveOriginalFilename(
+                        suggestedName: provider.suggestedName,
+                        tempURL: tempURL
+                    )
+                    let batchFolder = self.stagingDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+                    try self.fileManager.createDirectory(at: batchFolder, withIntermediateDirectories: true)
+                    let stagedURL = batchFolder.appendingPathComponent(originalFilename, isDirectory: false)
+
+                    // On APFS, copyItem performs an instant copy-on-write clone with zero extra disk usage.
+                    try self.fileManager.copyItem(at: tempURL, to: stagedURL)
+
+                    let values = try stagedURL.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+                    let size = UInt64(max(0, values.fileSize ?? 0))
+                    let modMs = Int64(((values.contentModificationDate ?? Date()).timeIntervalSince1970) * 1000.0)
+
+                    let item = OutgoingFileItem(
+                        sourceURL: stagedURL,
+                        relativePath: originalFilename,
+                        fileSize: size,
+                        modifiedUnixMs: modMs,
+                        isDirectory: false,
+                        isTemporaryStagingFile: true,
+                        securityScopedRootURL: nil
+                    )
+                    continuation.resume(returning: item)
+                } catch {
+                    continuation.resume(throwing: StorageError.mediaExportFailed(error.localizedDescription))
+                }
+            }
+        }
+    }
+
+    private func preferredOriginalTypeIdentifier(for provider: NSItemProvider) -> String {
+        if provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) {
+            return UTType.movie.identifier
+        }
+        if provider.hasItemConformingToTypeIdentifier(UTType.rawImage.identifier) {
+            return UTType.rawImage.identifier
+        }
+        if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+            return UTType.image.identifier
+        }
+        return provider.registeredTypeIdentifiers.first ?? UTType.item.identifier
+    }
+
+    private func resolveOriginalFilename(suggestedName: String?, tempURL: URL) -> String {
+        let ext = tempURL.pathExtension
+        if let suggested = suggestedName?.trimmingCharacters(in: .whitespacesAndNewlines), !suggested.isEmpty {
+            let currentExt = (suggested as NSString).pathExtension
+            if !currentExt.isEmpty {
+                return suggested
+            }
+            if !ext.isEmpty {
+                return "\(suggested).\(ext)"
+            }
+            return suggested
+        }
+        return tempURL.lastPathComponent
+    }
+
+    func cleanupStagedItem(_ item: OutgoingFileItem) {
+        guard item.isTemporaryStagingFile else { return }
+        let parent = item.sourceURL.deletingLastPathComponent()
+        if parent.path.hasPrefix(stagingDirectory.path) {
+            try? fileManager.removeItem(at: parent)
+        } else {
+            try? fileManager.removeItem(at: item.sourceURL)
+        }
+    }
+}
+```
+
+===FILE: ios/CableDrop/Services/FramedConnection.swift===
+```swift
+import Foundation
+import Network
+
+final class FramedConnection: @unchecked Sendable {
+    let id = UUID()
+    private let connection: NWConnection
+    private let queue: DispatchQueue
+
+    // Internal O(1) cursor buffer accessed sequentially by the single read loop.
+    private var readBuffer = Data()
+    private var readOffset: Int = 0
+
+    // Serializes concurrent frame writes (e.g. PONG/CANCEL while streaming).
+    private let sendActor = SendSerializer()
+
+    init(connection: NWConnection, queue: DispatchQueue) {
+        self.connection = connection
+        self.queue = queue
+        self.readBuffer.reserveCapacity(WireProtocol.socketBufferSize)
+    }
+
+    func start(onStateUpdate: @escaping @Sendable (NWConnection.State) -> Void) {
+        connection.stateUpdateHandler = onStateUpdate
+        connection.start(queue: queue)
+    }
+
+    func cancel() {
+        connection.cancel()
+    }
+
+    func sendFrame(_ frame: WireFrame) async throws {
+        let raw = frame.encode()
+        try await sendActor.enqueue { [connection] in
+            try await Self.writeAll(raw, on: connection)
+        }
+    }
+
+    func readFrame() async throws -> WireFrame {
+        let header = try await readExact(WireProtocol.headerSize)
+        let (frameType, payloadLength) = try WireFrame.decodeHeader(header)
+        let payload: Data
+        if payloadLength > 0 {
+            payload = try await readExact(Int(payloadLength))
+        } else {
+            payload = Data()
+        }
+        return WireFrame(type: frameType, payload: payload)
+    }
+
+    private func readExact(_ count: Int) async throws -> Data {
+        while availableBytes < count {
+            let chunk = try await receiveChunk()
+            if chunk.isEmpty {
+                throw WireError.connectionClosed
+            }
+            if readOffset > 0 && readOffset == readBuffer.count {
+                readBuffer.removeAll(keepingCapacity: true)
+                readOffset = 0
+            }
+            readBuffer.append(chunk)
+        }
+
+        let result = readBuffer.withUnsafeBytes { ptr in
+            Data(bytes: ptr.baseAddress!.advanced(by: readOffset), count: count)
+        }
+        readOffset += count
+
+        if readOffset == readBuffer.count {
+            readBuffer.removeAll(keepingCapacity: true)
+            readOffset = 0
+        } else if readOffset >= WireProtocol.socketBufferSize {
+            readBuffer = Data(readBuffer[readOffset...])
+            readOffset = 0
+        }
+
+        return result
+    }
+
+    private var availableBytes: Int {
+        readBuffer.count - readOffset
+    }
+
+    private func receiveChunk() async throws -> Data {
+        try await withCheckedThrowingContinuation { continuation in
+            let guardBox = ContinuationGuard()
+            connection.receive(
+                minimumIncompleteLength: 1,
+                maximumLength: WireProtocol.socketBufferSize
+            ) { content, _, isComplete, error in
+                guard guardBox.tryClaim() else { return }
+                if let error {
+                    continuation.resume(throwing: error)
+                } else if let content, !content.isEmpty {
+                    continuation.resume(returning: content)
+                } else if isComplete {
+                    continuation.resume(throwing: WireError.connectionClosed)
+                } else {
+                    continuation.resume(throwing: WireError.connectionClosed)
+                }
+            }
+        }
+    }
+
+    private static func writeAll(_ data: Data, on connection: NWConnection) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            let guardBox = ContinuationGuard()
+            connection.send(
+                content: data,
+                completion: .contentProcessed { error in
+                    guard guardBox.tryClaim() else { return }
+                    if let error {
+                        continuation.resume(throwing: error)
+                    } else {
+                        continuation.resume(returning: ())
+                    }
+                }
+            )
+        }
+    }
+}
+
+private final class ContinuationGuard: @unchecked Sendable {
+    private let lock = NSLock()
+    private var claimed = false
+
+    func tryClaim() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if claimed { return false }
+        claimed = true
+        return true
+    }
+}
+
+private actor SendSerializer {
+    private var tail: Task<Void, Never>?
+
+    func enqueue(_ operation: @escaping @Sendable () async throws -> Void) async throws {
+        let previous = tail
+        let current = Task<Void, Error> {
+            await previous?.value
+            try await operation()
+        }
+        tail = Task<Void, Never> {
+            _ = try? await current.value
+        }
+        try await current.value
+    }
+}
+```
+
+===FILE: ios/CableDrop/Services/CableDropServer.swift===
+```swift
+import CryptoKit
+import Foundation
+import Network
+import PhotosUI
+import SwiftUI
+import UIKit
+
+@MainActor
+final class CableDropServer: ObservableObject {
+    @Published var connectionState: ConnectionState = .starting
+    @Published var activeProgress: ActiveTransferProgress?
+    @Published var queuedOutgoingItems: [OutgoingFileItem] = []
+    @Published var receivedFiles: [ReceivedFileRecord] = []
+    @Published var logs: [LogEntry] = []
+    @Published var autoResumeOnReconnect: Bool = true
+    @Published var isPreparingMedia: Bool = false
+    @Published var alertMessage: String?
+
+    private let networkQueue = DispatchQueue(label: "com.cabledrop.network", qos: .userInitiated)
+    private let storage = StorageManager.shared
+
+    private var listener: NWListener?
+    private var activeConnection: FramedConnection?
+    private var receiveTask: Task<Void, Never>?
+    private var sendTask: Task<Void, Never>?
+    private var keepaliveTask: Task<Void, Never>?
+
+    private var controlMailbox = ControlMailbox()
+    private let cancelState = CancellationFlag()
+
+    private var isSendingBatch = false
+    private var isAwaitingBatchAck = false
+    private var isReceivingBatch = false
+
+    init() {
+        refreshReceivedFiles()
+        startListener()
+    }
+
+    deinit {
+        listener?.cancel()
+        activeConnection?.cancel()
+    }
+
+    // MARK: - Listener Lifecycle (127.0.0.1:23456)
+
+    func ensureListenerRunning() {
+        switch connectionState {
+        case .listening, .connected:
+            if listener == nil {
+                startListener()
+            }
+        case .starting, .error:
+            startListener()
+        }
+    }
+
+    func restartListener() {
+        log("Restarting USB TCP server on 127.0.0.1:\(WireProtocol.usbPort)")
+        teardownActiveConnection(reason: "Server restarted")
+        listener?.cancel()
+        listener = nil
+        startListener()
+    }
+
+    private func startListener() {
+        listener?.cancel()
+        listener = nil
+        connectionState = .starting
+
+        do {
+            let tcpOptions = NWProtocolTCP.Options()
+            tcpOptions.noDelay = true
+            tcpOptions.enableKeepalive = true
+            tcpOptions.keepaliveIdle = 10
+            tcpOptions.keepaliveInterval = 5
+            tcpOptions.keepaliveCount = 3
+
+            let params = NWParameters(tls: nil, tcp: tcpOptions)
+            params.allowLocalEndpointReuse = true
+            params.requiredLocalEndpoint = NWEndpoint.hostPort(
+                host: NWEndpoint.Host("127.0.0.1"),
+                port: NWEndpoint.Port(rawValue: WireProtocol.usbPort)!
+            )
+
+            let newListener = try NWListener(using: params)
+            newListener.stateUpdateHandler = { [weak self] state in
+                Task { @MainActor [weak self] in
+                    self?.handleListenerState(state)
+                }
+            }
+            newListener.newConnectionHandler = { [weak self] nwConnection in
+                Task { @MainActor [weak self] in
+                    self?.acceptIncomingConnection(nwConnection)
+                }
+            }
+
+            listener = newListener
+            newListener.start(queue: networkQueue)
+        } catch {
+            connectionState = .error("Failed to bind 127.0.0.1:\(WireProtocol.usbPort): \(error.localizedDescription)")
+            log("Listener error: \(error.localizedDescription)", isError: true)
+        }
+    }
+
+    private func handleListenerState(_ state: NWListener.State) {
+        switch state {
+        case .ready:
+            if !connectionState.isConnected {
+                connectionState = .listening
+            }
+            log("Listening on 127.0.0.1:\(WireProtocol.usbPort) (USB via usbmuxd)")
+        case .failed(let error):
+            connectionState = .error("USB listener failed: \(error.localizedDescription)")
+            log("Listener failed: \(error.localizedDescription)", isError: true)
+            listener?.cancel()
+            listener = nil
+        case .cancelled:
+            if !connectionState.isConnected {
+                connectionState = .error("USB listener stopped")
+            }
+        case .waiting(let error):
+            log("Listener waiting: \(error.localizedDescription)")
+        default:
+            break
+        }
+    }
+
+    private func acceptIncomingConnection(_ nwConnection: NWConnection) {
+        if activeConnection != nil {
+            log("Replacing previous USB connection with new peer")
+            teardownActiveConnection(reason: "Replaced by new connection")
+        }
+
+        let framed = FramedConnection(connection: nwConnection, queue: networkQueue)
+        activeConnection = framed
+        controlMailbox = ControlMailbox()
+        cancelState.reset()
+
+        let connId = framed.id
+        framed.start { [weak self] state in
+            Task { @MainActor [weak self] in
+                self?.handleConnectionState(state, connectionId: connId)
+            }
+        }
+    }
+
+    private func handleConnectionState(_ state: NWConnection.State, connectionId: UUID) {
+        guard activeConnection?.id == connectionId else { return }
+
+        switch state {
+        case .ready:
+            log("USB TCP socket connected; performing HELLO handshake...")
+            startSessionLoops(for: activeConnection!)
+        case .failed(let error):
+            log("USB connection failed: \(error.localizedDescription)", isError: true)
+            teardownActiveConnection(reason: error.localizedDescription)
+        case .cancelled:
+            teardownActiveConnection(reason: "Disconnected")
+        default:
+            break
+        }
+    }
+
+    private func startSessionLoops(for conn: FramedConnection) {
+        receiveTask?.cancel()
+        keepaliveTask?.cancel()
+
+        let deviceName = UIDevice.current.name
+        let connId = conn.id
+
+        receiveTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let hello = HelloPayload(
+                    version: WireProtocol.version,
+                    platform: .iOS,
+                    deviceName: deviceName
+                )
+                try await conn.sendFrame(hello.toFrame())
+
+                let peerHelloFrame = try await conn.readFrame()
+                guard peerHelloFrame.type == .hello else {
+                    throw WireError.unexpectedFrame(expected: "HELLO", actual: peerHelloFrame.type)
+                }
+                let peerHello = try HelloPayload.decode(from: peerHelloFrame.payload)
+                guard peerHello.version == WireProtocol.version else {
+                    throw WireError.unsupportedVersion(peerHello.version)
+                }
+
+                await MainActor.run {
+                    guard self.activeConnection?.id == connId else { return }
+                    self.connectionState = .connected(peerName: peerHello.deviceName, platform: peerHello.platform)
+                    self.log("Connected to \(peerHello.deviceName) (\(peerHello.platform.displayName))")
+                    self.startKeepalive(for: conn)
+                    if self.autoResumeOnReconnect && !self.queuedOutgoingItems.isEmpty {
+                        self.log("Auto-resuming \(self.queuedOutgoingItems.count) queued item(s)")
+                        self.startSendingQueue()
+                    }
+                }
+
+                try await self.runReceiveLoop(on: conn)
+            } catch {
+                await MainActor.run {
+                    guard self.activeConnection?.id == connId else { return }
+                    let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                    self.log("Session ended: \(message)", isError: !(error is CancellationError))
+                    self.teardownActiveConnection(reason: message)
+                }
+            }
+        }
+    }
+
+    private func startKeepalive(for conn: FramedConnection) {
+        keepaliveTask?.cancel()
+        keepaliveTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(10))
+                guard !Task.isCancelled else { break }
+                let isBusy = await MainActor.run {
+                    guard let self else { return true }
+                    return self.isSendingBatch || self.isReceivingBatch
+                }
+                if !isBusy {
+                    let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+                    do {
+                        try await conn.sendFrame(PingPongPayload(timestampMs: nowMs).toFrame(type: .ping))
+                    } catch {
+                        break
+                    }
+                }
+            }
+        }
+    }
+
+    private func teardownActiveConnection(reason: String) {
+        let mailbox = controlMailbox
+        Task { await mailbox.fail(WireError.connectionClosed) }
+
+        cancelState.cancel(reason: reason)
+        keepaliveTask?.cancel()
+        keepaliveTask = nil
+        receiveTask?.cancel()
+        receiveTask = nil
+        sendTask?.cancel()
+        sendTask = nil
+
+        activeConnection?.cancel()
+        activeConnection = nil
+
+        isSendingBatch = false
+        isAwaitingBatchAck = false
+        isReceivingBatch = false
+        setActiveProgress(nil)
+
+        if listener != nil {
+            connectionState = .listening
+        }
+    }
+
+    // MARK: - Idle Timer Control (Awake ONLY While Transfer Active)
+
+    private func setActiveProgress(_ progress: ActiveTransferProgress?) {
+        activeProgress = progress
+        UIApplication.shared.isIdleTimerDisabled = (progress != nil)
+    }
+
+    // MARK: - User Actions (Pick Files / Photos, Queue, Cancel, Save to Photos)
+
+    func enqueuePickedDocuments(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        isPreparingMedia = true
+        Task.detached(priority: .userInitiated) { [storage] in
+            let prepared = storage.prepareDocumentURLs(urls)
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.isPreparingMedia = false
+                guard !prepared.isEmpty else { return }
+                self.queuedOutgoingItems.append(contentsOf: prepared)
+                self.log("Queued \(prepared.count) file(s)/folder(s) from Files")
+                if self.connectionState.isConnected && !self.isSendingBatch && !self.isReceivingBatch {
+                    self.startSendingQueue()
+                }
+            }
+        }
+    }
+
+    func enqueuePickedPhotos(_ results: [PHPickerResult]) {
+        guard !results.isEmpty else { return }
+        isPreparingMedia = true
+        Task.detached(priority: .userInitiated) { [storage] in
+            do {
+                let prepared = try await storage.preparePhotoPickerResults(results)
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    self.isPreparingMedia = false
+                    guard !prepared.isEmpty else { return }
+                    self.queuedOutgoingItems.append(contentsOf: prepared)
+                    self.log("Queued \(prepared.count) original-quality photo/video item(s)")
+                    if self.connectionState.isConnected && !self.isSendingBatch && !self.isReceivingBatch {
+                        self.startSendingQueue()
+                    }
+                }
+            } catch {
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    self.isPreparingMedia = false
+                    self.alertMessage = error.localizedDescription
+                    self.log(error.localizedDescription, isError: true)
+                }
+            }
+        }
+    }
+
+    func startSendingQueue() {
+        guard let conn = activeConnection, connectionState.isConnected else {
+            alertMessage = "Connect your iPhone to your Windows PC with a USB cable and launch CableDrop on Windows."
+            return
+        }
+        guard !queuedOutgoingItems.isEmpty else { return }
+        guard !isSendingBatch && !isReceivingBatch else { return }
+
+        isSendingBatch = true
+        cancelState.reset()
+
+        let itemsSnapshot = queuedOutgoingItems
+        let mailbox = controlMailbox
+        let cancelFlag = cancelState
+
+        sendTask = Task { [weak self] in
+            guard let self else { return }
+            await self.performSendBatch(items: itemsSnapshot, on: conn, mailbox: mailbox, cancelFlag: cancelFlag)
+        }
+    }
+
+    func clearOutgoingQueue() {
+        guard !isSendingBatch else { return }
+        for item in queuedOutgoingItems {
+            storage.cleanupStagedItem(item)
+        }
+        queuedOutgoingItems.removeAll()
+        log("Cleared outgoing queue")
+    }
+
+    func cancelActiveTransfer() {
+        guard isSendingBatch || isReceivingBatch else { return }
+        cancelState.cancel(reason: "Cancelled on iPhone")
+        log("Cancelling active transfer...")
+
+        if let conn = activeConnection {
+            Task {
+                try? await conn.sendFrame(CancelPayload(reason: "Cancelled on iPhone").toFrame())
+            }
+        }
+    }
+
+    func refreshReceivedFiles() {
+        receivedFiles = storage.listReceivedFiles(existingRecords: receivedFiles)
+    }
+
+    func deleteReceivedFile(_ record: ReceivedFileRecord) {
+        do {
+            try storage.deleteReceivedFile(at: record.localURL)
+            receivedFiles.removeAll { $0.id == record.id }
+            log("Deleted \(record.relativePath)")
+        } catch {
+            alertMessage = error.localizedDescription
+            log("Delete failed: \(error.localizedDescription)", isError: true)
+        }
+    }
+
+    func saveRecordToPhotos(_ record: ReceivedFileRecord) {
+        Task {
+            do {
+                try await storage.saveToPhotoLibrary(url: record.localURL)
+                if let idx = receivedFiles.firstIndex(where: { $0.id == record.id }) {
+                    receivedFiles[idx].savedToPhotos = true
+                }
+                log("Saved \(record.fileName) to Photo Library in original quality")
+            } catch {
+                alertMessage = error.localizedDescription
+                log("Save to Photos failed: \(error.localizedDescription)", isError: true)
+            }
+        }
+    }
+
+    func saveAllMediaToPhotos() {
+        let unsaved = receivedFiles.filter { $0.isMedia && !$0.savedToPhotos }
+        guard !unsaved.isEmpty else { return }
+
+        Task {
+            var savedCount = 0
+            for record in unsaved {
+                do {
+                    try await storage.saveToPhotoLibrary(url: record.localURL)
+                    if let idx = receivedFiles.firstIndex(where: { $0.id == record.id }) {
+                        receivedFiles[idx].savedToPhotos = true
+                    }
+                    savedCount += 1
+                } catch {
+                    alertMessage = error.localizedDescription
+                    log("Save to Photos failed for \(record.fileName): \(error.localizedDescription)", isError: true)
+                    break
+                }
+            }
+            if savedCount > 0 {
+                log("Saved \(savedCount) media item(s) to Photo Library")
+            }
+        }
+    }
+
+    // MARK: - Outgoing Batch Transfer (Disk -> Socket Streaming)
+
+    private func performSendBatch(
+        items: [OutgoingFileItem],
+        on conn: FramedConnection,
+        mailbox: ControlMailbox,
+        cancelFlag: CancellationFlag
+    ) async {
+        let batchId = UUID()
+        let totalBytes = items.reduce(UInt64(0)) { $0 + $1.fileSize }
+        let totalCount = items.count
+        var batchCompletedBytes: UInt64 = 0
+        var sessionWireBytes: UInt64 = 0
+        let transferStartTime = CFAbsoluteTimeGetCurrent()
+        var lastUIUpdateTime: CFAbsoluteTime = 0
+        var smoothedSpeed: Double = 0
+        var deferredForIncoming = false
+
+        defer {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isSendingBatch = false
+                self.isAwaitingBatchAck = false
+                if !self.isReceivingBatch {
+                    self.setActiveProgress(nil)
+                }
+            }
+        }
+
+        do {
+            setActiveProgress(
+                ActiveTransferProgress(
+                    direction: .sending,
+                    currentFileName: items.first?.relativePath ?? "",
+                    currentFileIndex: 1,
+                    totalFileCount: totalCount,
+                    currentFileBytes: 0,
+                    currentFileTotalBytes: items.first?.fileSize ?? 0,
+                    batchBytesTransferred: 0,
+                    batchTotalBytes: totalBytes,
+                    speedBytesPerSec: 0,
+                    etaSeconds: nil,
+                    statusMessage: "Starting batch (\(totalCount) item(s))..."
+                )
+            )
+
+            isAwaitingBatchAck = true
+            let batchStart = BatchStartPayload(
+                batchId: batchId,
+                fileCount: UInt32(totalCount),
+                totalBytes: totalBytes
+            )
+            try await conn.sendFrame(batchStart.toFrame())
+
+            let ackFrame = try await mailbox.nextFrame()
+            isAwaitingBatchAck = false
+
+            if ackFrame.type == .cancel {
+                let cancelPayload = try CancelPayload.decode(from: ackFrame.payload)
+                throw WireError.remoteCancelled(cancelPayload.reason)
+            }
+            guard ackFrame.type == .batchAck else {
+                throw WireError.unexpectedFrame(expected: "BATCH_ACK", actual: ackFrame.type)
+            }
+            let batchAck = try BatchAckPayload.decode(from: ackFrame.payload)
+            if batchAck.status == .busy {
+                deferredForIncoming = true
+                log("Peer is busy; queued outgoing batch will start once idle")
+                return
+            }
+
+            for (index, item) in items.enumerated() {
+                if cancelFlag.isCancelled {
+                    throw WireError.remoteCancelled(cancelFlag.reason)
+                }
+
+                let fileIndex = UInt32(index)
+                let offer = FileOfferPayload(
+                    fileIndex: fileIndex,
+                    fileSize: item.fileSize,
+                    modifiedUnixMs: item.modifiedUnixMs,
+                    isDirectory: item.isDirectory,
+                    relativePath: item.relativePath
+                )
+                try await conn.sendFrame(offer.toFrame())
+
+                let acceptFrame = try await mailbox.nextFrame()
+                if acceptFrame.type == .cancel {
+                    let cancelPayload = try CancelPayload.decode(from: acceptFrame.payload)
+                    throw WireError.remoteCancelled(cancelPayload.reason)
+                }
+                guard acceptFrame.type == .fileAccept else {
+                    throw WireError.unexpectedFrame(expected: "FILE_ACCEPT", actual: acceptFrame.type)
+                }
+                let accept = try FileAcceptPayload.decode(from: acceptFrame.payload)
+
+                if accept.decision == .skip || accept.decision == .reject {
+                    batchCompletedBytes += item.fileSize
+                    removeCompletedQueuedItem(item)
+                    continue
+                }
+
+                if item.isDirectory {
+                    removeCompletedQueuedItem(item)
+                    continue
+                }
+
+                let didAccessRoot = item.securityScopedRootURL?.startAccessingSecurityScopedResource() ?? false
+                defer {
+                    if didAccessRoot {
+                        item.securityScopedRootURL?.stopAccessingSecurityScopedResource()
+                    }
+                }
+
+                let handle = try FileHandle(forReadingFrom: item.sourceURL)
+                defer { try? handle.close() }
+
+                var hasher = SHA256()
+                var startOffset: UInt64 = 0
+
+                if accept.resumeOffset > 0 && accept.resumeOffset <= item.fileSize {
+                    setActiveProgress(
+                        ActiveTransferProgress(
+                            direction: .sending,
+                            currentFileName: item.relativePath,
+                            currentFileIndex: index + 1,
+                            totalFileCount: totalCount,
+                            currentFileBytes: 0,
+                            currentFileTotalBytes: item.fileSize,
+                            batchBytesTransferred: batchCompletedBytes,
+                            batchTotalBytes: totalBytes,
+                            speedBytesPerSec: smoothedSpeed,
+                            etaSeconds: nil,
+                            statusMessage: "Verifying resume point (\(TransferFormatters.bytes(accept.resumeOffset)))..."
+                        )
+                    )
+
+                    let (prefixHasher, prefixDigest) = try readAndHashPrefix(
+                        handle: handle,
+                        length: accept.resumeOffset,
+                        cancelFlag: cancelFlag
+                    )
+
+                    if prefixDigest == accept.partialSha256 {
+                        hasher = prefixHasher
+                        startOffset = accept.resumeOffset
+                        log("Resuming \(item.relativePath) from \(TransferFormatters.bytes(startOffset))")
+                    } else {
+                        try handle.seek(toOffset: 0)
+                        hasher = SHA256()
+                        startOffset = 0
+                        log("Resume hash mismatch for \(item.relativePath); restarting from 0")
+                    }
+                }
+
+                try await conn.sendFrame(FileStartPayload(fileIndex: fileIndex, startOffset: startOffset).toFrame())
+
+                var offset = startOffset
+                var chunkIndexStart = CFAbsoluteTimeGetCurrent()
+                var windowBytes: UInt64 = 0
+
+                while offset < item.fileSize {
+                    if cancelFlag.isCancelled {
+                        throw WireError.remoteCancelled(cancelFlag.reason)
+                    }
+
+                    let remaining = item.fileSize - offset
+                    let toRead = Int(min(remaining, UInt64(WireProtocol.defaultChunkSize)))
+                    let chunk: Data? = try autoreleasepool {
+                        try handle.read(upToCount: toRead)
+                    }
+                    guard let chunk, !chunk.isEmpty else {
+                        throw WireError.protocolViolation("Unexpected EOF while reading \(item.relativePath)")
+                    }
+
+                    hasher.update(data: chunk)
+                    let chunkFrame = FileChunkPayload(fileIndex: fileIndex, offset: offset, data: chunk).toFrame()
+                    try await conn.sendFrame(chunkFrame)
+
+                    let chunkCount = UInt64(chunk.count)
+                    offset += chunkCount
+                    sessionWireBytes += chunkCount
+                    windowBytes += chunkCount
+
+                    let now = CFAbsoluteTimeGetCurrent()
+                    if now - lastUIUpdateTime >= 0.1 || offset == item.fileSize {
+                        let windowElapsed = max(0.001, now - chunkIndexStart)
+                        let instantSpeed = Double(windowBytes) / windowElapsed
+                        if windowElapsed >= 0.35 {
+                            chunkIndexStart = now
+                            windowBytes = 0
+                        }
+                        let overallSpeed = Double(sessionWireBytes) / max(0.001, now - transferStartTime)
+                        smoothedSpeed = smoothedSpeed == 0 ? instantSpeed : (smoothedSpeed * 0.6 + instantSpeed * 0.4)
+                        let effectiveSpeed = smoothedSpeed > 0 ? smoothedSpeed : overallSpeed
+                        let totalTransferredNow = batchCompletedBytes + offset
+                        let bytesLeft = totalBytes > totalTransferredNow ? (totalBytes - totalTransferredNow) : 0
+                        let eta = effectiveSpeed > 1 ? Double(bytesLeft) / effectiveSpeed : nil
+
+                        lastUIUpdateTime = now
+                        setActiveProgress(
+                            ActiveTransferProgress(
+                                direction: .sending,
+                                currentFileName: item.relativePath,
+                                currentFileIndex: index + 1,
+                                totalFileCount: totalCount,
+                                currentFileBytes: offset,
+                                currentFileTotalBytes: item.fileSize,
+                                batchBytesTransferred: totalTransferredNow,
+                                batchTotalBytes: totalBytes,
+                                speedBytesPerSec: effectiveSpeed,
+                                etaSeconds: eta,
+                                statusMessage: "Streaming \(TransferFormatters.bytes(offset)) / \(TransferFormatters.bytes(item.fileSize))"
+                            )
+                        )
+                    }
+                }
+
+                let fullHash = Data(hasher.finalize())
+                setActiveProgress(
+                    ActiveTransferProgress(
+                        direction: .sending,
+                        currentFileName: item.relativePath,
+                        currentFileIndex: index + 1,
+                        totalFileCount: totalCount,
+                        currentFileBytes: item.fileSize,
+                        currentFileTotalBytes: item.fileSize,
+                        batchBytesTransferred: batchCompletedBytes + item.fileSize,
+                        batchTotalBytes: totalBytes,
+                        speedBytesPerSec: smoothedSpeed,
+                        etaSeconds: nil,
+                        statusMessage: "Verifying SHA-256 on PC..."
+                    )
+                )
+
+                try await conn.sendFrame(FileEndPayload(fileIndex: fileIndex, sha256: fullHash).toFrame())
+
+                let fileAckFrame = try await mailbox.nextFrame()
+                if fileAckFrame.type == .cancel {
+                    let cancelPayload = try CancelPayload.decode(from: fileAckFrame.payload)
+                    throw WireError.remoteCancelled(cancelPayload.reason)
+                }
+                guard fileAckFrame.type == .fileAck else {
+                    throw WireError.unexpectedFrame(expected: "FILE_ACK", actual: fileAckFrame.type)
+                }
+                let fileAck = try FileAckPayload.decode(from: fileAckFrame.payload)
+                guard fileAck.status == .ok else {
+                    throw WireError.protocolViolation("Peer rejected \(item.relativePath) (status \(fileAck.status.rawValue))")
+                }
+
+                batchCompletedBytes += item.fileSize
+                removeCompletedQueuedItem(item)
+                log("Sent & verified \(item.relativePath) (\(TransferFormatters.bytes(item.fileSize)))")
+            }
+
+            try await conn.sendFrame(BatchEndPayload(batchId: batchId, status: .completed).toFrame())
+            let totalElapsed = max(0.001, CFAbsoluteTimeGetCurrent() - transferStartTime)
+            let avgSpeed = Double(sessionWireBytes) / totalElapsed
+            log("Batch complete: \(totalCount) item(s), avg \(TransferFormatters.speedMBps(avgSpeed))")
+        } catch {
+            if !deferredForIncoming {
+                let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                log("Send interrupted: \(message) — \(queuedOutgoingItems.count) item(s) kept for resume", isError: true)
+                try? await conn.sendFrame(BatchEndPayload(batchId: batchId, status: .cancelled).toFrame())
+            }
+        }
+    }
+
+    private func removeCompletedQueuedItem(_ item: OutgoingFileItem) {
+        if let idx = queuedOutgoingItems.firstIndex(where: { $0.id == item.id }) {
+            let removed = queuedOutgoingItems.remove(at: idx)
+            storage.cleanupStagedItem(removed)
+        }
+    }
+
+    private nonisolated func readAndHashPrefix(
+        handle: FileHandle,
+        length: UInt64,
+        cancelFlag: CancellationFlag
+    ) throws -> (SHA256, Data) {
+        try handle.seek(toOffset: 0)
+        var hasher = SHA256()
+        var remaining = length
+        while remaining > 0 {
+            if cancelFlag.isCancelled {
+                throw WireError.remoteCancelled(cancelFlag.reason)
+            }
+            let toRead = Int(min(remaining, UInt64(WireProtocol.defaultChunkSize)))
+            let chunk: Data? = try autoreleasepool {
+                try handle.read(upToCount: toRead)
+            }
+            guard let chunk, !chunk.isEmpty else {
+                break
+            }
+            hasher.update(data: chunk)
+            remaining -= UInt64(chunk.count)
+        }
+        let copy = hasher
+        return (hasher, Data(copy.finalize()))
+    }
+
+    // MARK: - Incoming Receive Loop (Socket -> Disk Streaming + SHA-256 + Resume)
+
+    private func runReceiveLoop(on conn: FramedConnection) async throws {
+        var activeReceive: IncomingBatchContext?
+
+        while !Task.isCancelled {
+            let frame = try await conn.readFrame()
+
+            switch frame.type {
+            case .ping:
+                let ping = try PingPongPayload.decode(from: frame.payload)
+                try await conn.sendFrame(ping.toFrame(type: .pong))
+
+            case .pong:
+                break
+
+            case .batchAck, .fileAccept, .fileAck:
+                await controlMailbox.deliver(frame)
+
+            case .cancel:
+                let cancelPayload = try CancelPayload.decode(from: frame.payload)
+                cancelState.cancel(reason: cancelPayload.reason)
+                if isSendingBatch {
+                    await controlMailbox.deliver(frame)
+                }
+                if let rx = activeReceive {
+                    rx.closeCurrentFile()
+                    activeReceive = nil
+                    isReceivingBatch = false
+                    setActiveProgress(nil)
+                    log("Incoming transfer cancelled by peer: \(cancelPayload.reason)")
+                }
+
+            case .batchStart:
+                let batchStart = try BatchStartPayload.decode(from: frame.payload)
+                if isSendingBatch && isAwaitingBatchAck {
+                    // Glare tie-breaker: Windows (0x02) takes precedence; iOS yields and retries after.
+                    let busyAck = BatchAckPayload(batchId: batchStart.batchId, status: .busy).toFrame()
+                    await controlMailbox.deliver(busyAck)
+                    isAwaitingBatchAck = false
+                    isSendingBatch = false
+                } else if isSendingBatch || isReceivingBatch {
+                    try await conn.sendFrame(BatchAckPayload(batchId: batchStart.batchId, status: .busy).toFrame())
+                    continue
+                }
+
+                cancelState.reset()
+                isReceivingBatch = true
+                activeReceive = IncomingBatchContext(batch: batchStart)
+                try await conn.sendFrame(BatchAckPayload(batchId: batchStart.batchId, status: .accepted).toFrame())
+                log("Receiving batch: \(batchStart.fileCount) item(s), \(TransferFormatters.bytes(batchStart.totalBytes))")
+                setActiveProgress(
+                    ActiveTransferProgress(
+                        direction: .receiving,
+                        currentFileName: "Preparing...",
+                        currentFileIndex: 1,
+                        totalFileCount: Int(batchStart.fileCount),
+                        currentFileBytes: 0,
+                        currentFileTotalBytes: 0,
+                        batchBytesTransferred: 0,
+                        batchTotalBytes: batchStart.totalBytes,
+                        speedBytesPerSec: 0,
+                        etaSeconds: nil,
+                        statusMessage: "Starting receive..."
+                    )
+                )
+
+            case .fileOffer:
+                guard let rx = activeReceive else {
+                    throw WireError.protocolViolation("FILE_OFFER received outside active batch")
+                }
+                let offer = try FileOfferPayload.decode(from: frame.payload)
+                rx.closeCurrentFile()
+
+                let cleanRelPath: String
+                do {
+                    cleanRelPath = try storage.sanitizeRelativePath(offer.relativePath)
+                } catch {
+                    try await conn.sendFrame(
+                        FileAcceptPayload(
+                            fileIndex: offer.fileIndex,
+                            decision: .reject,
+                            resumeOffset: 0,
+                            partialSha256: FileAcceptPayload.zeroHash
+                        ).toFrame()
+                    )
+                    continue
+                }
+
+                if offer.isDirectory {
+                    _ = try storage.createSubdirectory(relativePath: cleanRelPath)
+                    try await conn.sendFrame(
+                        FileAcceptPayload(
+                            fileIndex: offer.fileIndex,
+                            decision: .accept,
+                            resumeOffset: 0,
+                            partialSha256: FileAcceptPayload.zeroHash
+                        ).toFrame()
+                    )
+                    continue
+                }
+
+                let partialURL = storage.partialFileURL(
+                    relativePath: cleanRelPath,
+                    fileSize: offer.fileSize,
+                    modifiedUnixMs: offer.modifiedUnixMs
+                )
+
+                var resumeOffset: UInt64 = 0
+                var partialHash = FileAcceptPayload.zeroHash
+                var primedHasher = SHA256()
+
+                if let existingSize = storage.existingFileSize(at: partialURL),
+                   existingSize > 0 && existingSize <= offer.fileSize {
+                    setActiveProgress(
+                        ActiveTransferProgress(
+                            direction: .receiving,
+                            currentFileName: cleanRelPath,
+                            currentFileIndex: Int(offer.fileIndex) + 1,
+                            totalFileCount: Int(rx.batch.fileCount),
+                            currentFileBytes: existingSize,
+                            currentFileTotalBytes: offer.fileSize,
+                            batchBytesTransferred: rx.batchCompletedBytes,
+                            batchTotalBytes: rx.batch.totalBytes,
+                            speedBytesPerSec: rx.smoothedSpeed,
+                            etaSeconds: nil,
+                            statusMessage: "Hashing partial file for resume..."
+                        )
+                    )
+                    let computed = try storage.computePrefixSHA256(url: partialURL, length: existingSize)
+                    primedHasher = computed.hasher
+                    partialHash = computed.digest
+                    resumeOffset = existingSize
+                    log("Offering resume for \(cleanRelPath) at \(TransferFormatters.bytes(resumeOffset))")
+                }
+
+                rx.pendingFile = IncomingFileContext(
+                    offer: offer,
+                    sanitizedPath: cleanRelPath,
+                    partialURL: partialURL,
+                    resumeOffset: resumeOffset,
+                    hasher: primedHasher
+                )
+
+                try await conn.sendFrame(
+                    FileAcceptPayload(
+                        fileIndex: offer.fileIndex,
+                        decision: .accept,
+                        resumeOffset: resumeOffset,
+                        partialSha256: partialHash
+                    ).toFrame()
+                )
+
+            case .fileStart:
+                guard let rx = activeReceive, let fileCtx = rx.pendingFile else {
+                    throw WireError.protocolViolation("FILE_START received without pending FILE_OFFER")
+                }
+                let start = try FileStartPayload.decode(from: frame.payload)
+                guard start.fileIndex == fileCtx.offer.fileIndex else {
+                    throw WireError.protocolViolation("FILE_START index mismatch")
+                }
+
+                if !FileManager.default.fileExists(atPath: fileCtx.partialURL.path) {
+                    FileManager.default.createFile(atPath: fileCtx.partialURL.path, contents: nil)
+                }
+
+                let handle = try FileHandle(forUpdating: fileCtx.partialURL)
+                if start.startOffset == 0 {
+                    try handle.truncate(atOffset: 0)
+                    try handle.seek(toOffset: 0)
+                    fileCtx.hasher = SHA256()
+                    fileCtx.currentOffset = 0
+                } else if start.startOffset == fileCtx.resumeOffset {
+                    try handle.seek(toOffset: start.startOffset)
+                    fileCtx.currentOffset = start.startOffset
+                } else {
+                    try handle.truncate(atOffset: 0)
+                    try handle.seek(toOffset: 0)
+                    fileCtx.hasher = SHA256()
+                    fileCtx.currentOffset = 0
+                }
+
+                fileCtx.handle = handle
+                rx.lastWindowTime = CFAbsoluteTimeGetCurrent()
+                rx.windowBytes = 0
+
+                setActiveProgress(
+                    ActiveTransferProgress(
+                        direction: .receiving,
+                        currentFileName: fileCtx.sanitizedPath,
+                        currentFileIndex: Int(fileCtx.offer.fileIndex) + 1,
+                        totalFileCount: Int(rx.batch.fileCount),
+                        currentFileBytes: fileCtx.currentOffset,
+                        currentFileTotalBytes: fileCtx.offer.fileSize,
+                        batchBytesTransferred: rx.batchCompletedBytes + fileCtx.currentOffset,
+                        batchTotalBytes: rx.batch.totalBytes,
+                        speedBytesPerSec: rx.smoothedSpeed,
+                        etaSeconds: nil,
+                        statusMessage: "Receiving..."
+                    )
+                )
+
+            case .fileChunk:
+                guard let rx = activeReceive, let fileCtx = rx.pendingFile, let handle = fileCtx.handle else {
+                    throw WireError.protocolViolation("FILE_CHUNK received without active FILE_START")
+                }
+                let chunk = try FileChunkPayload.decode(from: frame.payload)
+                guard chunk.fileIndex == fileCtx.offer.fileIndex else {
+                    throw WireError.protocolViolation("FILE_CHUNK index mismatch")
+                }
+                guard chunk.offset == fileCtx.currentOffset else {
+                    throw WireError.protocolViolation("FILE_CHUNK offset mismatch: expected \(fileCtx.currentOffset), got \(chunk.offset)")
+                }
+
+                try autoreleasepool {
+                    try handle.write(contentsOf: chunk.data)
+                }
+                fileCtx.hasher.update(data: chunk.data)
+
+                let count = UInt64(chunk.data.count)
+                fileCtx.currentOffset += count
+                rx.sessionWireBytes += count
+                rx.windowBytes += count
+
+                let now = CFAbsoluteTimeGetCurrent()
+                if now - rx.lastUIUpdateTime >= 0.1 || fileCtx.currentOffset == fileCtx.offer.fileSize {
+                    let windowElapsed = max(0.001, now - rx.lastWindowTime)
+                    let instantSpeed = Double(rx.windowBytes) / windowElapsed
+                    if windowElapsed >= 0.35 {
+                        rx.lastWindowTime = now
+                        rx.windowBytes = 0
+                    }
+                    let overallSpeed = Double(rx.sessionWireBytes) / max(0.001, now - rx.startTime)
+                    rx.smoothedSpeed = rx.smoothedSpeed == 0 ? instantSpeed : (rx.smoothedSpeed * 0.6 + instantSpeed * 0.4)
+                    let effectiveSpeed = rx.smoothedSpeed > 0 ? rx.smoothedSpeed : overallSpeed
+                    let transferredNow = rx.batchCompletedBytes + fileCtx.currentOffset
+                    let bytesLeft = rx.batch.totalBytes > transferredNow ? (rx.batch.totalBytes - transferredNow) : 0
+                    let eta = effectiveSpeed > 1 ? Double(bytesLeft) / effectiveSpeed : nil
+
+                    rx.lastUIUpdateTime = now
+                    setActiveProgress(
+                        ActiveTransferProgress(
+                            direction: .receiving,
+                            currentFileName: fileCtx.sanitizedPath,
+                            currentFileIndex: Int(fileCtx.offer.fileIndex) + 1,
+                            totalFileCount: Int(rx.batch.fileCount),
+                            currentFileBytes: fileCtx.currentOffset,
+                            currentFileTotalBytes: fileCtx.offer.fileSize,
+                            batchBytesTransferred: transferredNow,
+                            batchTotalBytes: rx.batch.totalBytes,
+                            speedBytesPerSec: effectiveSpeed,
+                            etaSeconds: eta,
+                            statusMessage: "Receiving \(TransferFormatters.bytes(fileCtx.currentOffset)) / \(TransferFormatters.bytes(fileCtx.offer.fileSize))"
+                        )
+                    )
+                }
+
+            case .fileEnd:
+                guard let rx = activeReceive, let fileCtx = rx.pendingFile else {
+                    throw WireError.protocolViolation("FILE_END received without active file")
+                }
+                let endPayload = try FileEndPayload.decode(from: frame.payload)
+                rx.closeCurrentFile()
+
+                let computedHash = Data(fileCtx.hasher.finalize())
+                if computedHash != endPayload.sha256 {
+                    try? FileManager.default.removeItem(at: fileCtx.partialURL)
+                    log("SHA-256 mismatch for \(fileCtx.sanitizedPath)!", isError: true)
+                    try await conn.sendFrame(FileAckPayload(fileIndex: endPayload.fileIndex, status: .hashMismatch).toFrame())
+                    rx.pendingFile = nil
+                    continue
+                }
+
+                do {
+                    let finalURL = try storage.finalizeReceivedFile(
+                        partialURL: fileCtx.partialURL,
+                        relativePath: fileCtx.sanitizedPath,
+                        modifiedUnixMs: fileCtx.offer.modifiedUnixMs
+                    )
+                    let (isPhoto, isVideo) = storage.classifyMedia(url: finalURL)
+                    let record = ReceivedFileRecord(
+                        id: UUID(),
+                        relativePath: fileCtx.sanitizedPath,
+                        localURL: finalURL.standardizedFileURL,
+                        fileSize: fileCtx.offer.fileSize,
+                        receivedAt: Date(),
+                        sha256Hex: TransferFormatters.hexString(computedHash),
+                        isPhoto: isPhoto,
+                        isVideo: isVideo,
+                        savedToPhotos: false
+                    )
+                    receivedFiles.insert(record, at: 0)
+                    rx.batchCompletedBytes += fileCtx.offer.fileSize
+                    rx.pendingFile = nil
+
+                    try await conn.sendFrame(FileAckPayload(fileIndex: endPayload.fileIndex, status: .ok).toFrame())
+                    log("Received & verified \(fileCtx.sanitizedPath) (\(TransferFormatters.bytes(fileCtx.offer.fileSize)))")
+                } catch {
+                    log("I/O error finalizing \(fileCtx.sanitizedPath): \(error.localizedDescription)", isError: true)
+                    try await conn.sendFrame(FileAckPayload(fileIndex: endPayload.fileIndex, status: .ioError).toFrame())
+                    rx.pendingFile = nil
+                }
+
+            case .batchEnd:
+                let batchEnd = try BatchEndPayload.decode(from: frame.payload)
+                if let rx = activeReceive {
+                    rx.closeCurrentFile()
+                    let elapsed = max(0.001, CFAbsoluteTimeGetCurrent() - rx.startTime)
+                    let avgSpeed = Double(rx.sessionWireBytes) / elapsed
+                    if batchEnd.status == .completed {
+                        log("Incoming batch finished (\(rx.batch.fileCount) item(s), avg \(TransferFormatters.speedMBps(avgSpeed)))")
+                    } else {
+                        log("Incoming batch ended as cancelled")
+                    }
+                    activeReceive = nil
+                }
+                isReceivingBatch = false
+                setActiveProgress(nil)
+                refreshReceivedFiles()
+
+                if !queuedOutgoingItems.isEmpty && connectionState.isConnected && !isSendingBatch {
+                    startSendingQueue()
+                }
+
+            case .hello:
+                break
+            }
+        }
+    }
+
+    // MARK: - Logging
+
+    private func log(_ message: String, isError: Bool = false) {
+        logs.insert(LogEntry(timestamp: Date(), message: message, isError: isError), at: 0)
+        if logs.count > 120 {
+            logs.removeLast(logs.count - 120)
+        }
+    }
+}
+
+// MARK: - Supporting Helpers
+
+private final class IncomingBatchContext {
+    let batch: BatchStartPayload
+    let startTime: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
+    var lastWindowTime: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
+    var lastUIUpdateTime: CFAbsoluteTime = 0
+    var batchCompletedBytes: UInt64 = 0
+    var sessionWireBytes: UInt64 = 0
+    var windowBytes: UInt64 = 0
+    var smoothedSpeed: Double = 0
+    var pendingFile: IncomingFileContext?
+
+    init(batch: BatchStartPayload) {
+        self.batch = batch
+    }
+
+    func closeCurrentFile() {
+        try? pendingFile?.handle?.close()
+        pendingFile?.handle = nil
+    }
+}
+
+private final class IncomingFileContext {
+    let offer: FileOfferPayload
+    let sanitizedPath: String
+    let partialURL: URL
+    let resumeOffset: UInt64
+    var hasher: SHA256
+    var currentOffset: UInt64 = 0
+    var handle: FileHandle?
+
+    init(
+        offer: FileOfferPayload,
+        sanitizedPath: String,
+        partialURL: URL,
+        resumeOffset: UInt64,
+        hasher: SHA256
+    ) {
+        self.offer = offer
+        self.sanitizedPath = sanitizedPath
+        self.partialURL = partialURL
+        self.resumeOffset = resumeOffset
+        self.hasher = hasher
+    }
+}
+
+private actor ControlMailbox {
+    private var queue: [WireFrame] = []
+    private var waiter: CheckedContinuation<WireFrame, Error>?
+    private var failure: Error?
+
+    func deliver(_ frame: WireFrame) {
+        if let waiter {
+            self.waiter = nil
+            waiter.resume(returning: frame)
+        } else {
+            queue.append(frame)
+        }
+    }
+
+    func fail(_ error: Error) {
+        failure = error
+        if let waiter {
+            self.waiter = nil
+            waiter.resume(throwing: error)
+        }
+    }
+
+    func nextFrame() async throws -> WireFrame {
+        if !queue.isEmpty {
+            return queue.removeFirst()
+        }
+        if let failure {
+            throw failure
+        }
+        return try await withCheckedThrowingContinuation { continuation in
+            self.waiter = continuation
+        }
+    }
+}
+
+private final class CancellationFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+    private var cancelReason = ""
+
+    var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
+    }
+
+    var reason: String {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelReason
+    }
+
+    func cancel(reason: String) {
+        lock.lock()
+        cancelled = true
+        cancelReason = reason
+        lock.unlock()
+    }
+
+    func reset() {
+        lock.lock()
+        cancelled = false
+        cancelReason = ""
+        lock.unlock()
+    }
+}
+```
+
+===FILE: ios/CableDrop/Pickers/DocumentPicker.swift===
+```swift
+import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
+
+struct DocumentPicker: UIViewControllerRepresentable {
+    let onPicked: ([URL]) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onPicked: onPicked)
+    }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(
+            forOpeningContentTypes: [.item, .folder],
+            asCopy: false
+        )
+        picker.allowsMultipleSelection = true
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        private let onPicked: ([URL]) -> Void
+
+        init(onPicked: @escaping ([URL]) -> Void) {
+            self.onPicked = onPicked
+        }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            onPicked(urls)
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {}
+    }
+}
+```
+
+===FILE: ios/CableDrop/Pickers/PhotoPicker.swift===
+```swift
+import PhotosUI
+import SwiftUI
+
+struct PhotoPicker: UIViewControllerRepresentable {
+    let onPicked: ([PHPickerResult]) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onPicked: onPicked)
+    }
+
+    func makeUIViewController(context: Context) -> PHPickerViewController {
+        var config = PHPickerConfiguration(photoLibrary: .shared())
+        config.selectionLimit = 0
+        config.filter = nil
+        // .current preserves original HEIC, RAW/DNG, ProRes, and MOV without transcoding.
+        config.preferredAssetRepresentationMode = .current
+
+        let picker = PHPickerViewController(configuration: config)
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: PHPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, PHPickerViewControllerDelegate {
+        private let onPicked: ([PHPickerResult]) -> Void
+
+        init(onPicked: @escaping ([PHPickerResult]) -> Void) {
+            self.onPicked = onPicked
+        }
+
+        func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+            picker.dismiss(animated: true)
+            guard !results.isEmpty else { return }
+            onPicked(results)
+        }
+    }
+}
+```
+
+===FILE: ios/CableDrop/Views/ContentView.swift===
+```swift
+import SwiftUI
+
+struct ContentView: View {
+    @ObservedObject var server: CableDropServer
+
+    @State private var showDocumentPicker = false
+    @State private var showPhotoPicker = false
+    @State private var showActivityLog = false
+
+    private var unsavedMediaCount: Int {
+        server.receivedFiles.filter { $0.isMedia && !$0.savedToPhotos }.count
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                connectionSection
+
+                if let progress = server.activeProgress {
+                    activeTransferSection(progress)
+                }
+
+                sendActionsSection
+
+                if !server.queuedOutgoingItems.isEmpty {
+                    outgoingQueueSection
+                }
+
+                receivedFilesSection
+
+                activityLogSection
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("CableDrop")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        server.restartListener()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .accessibilityLabel("Restart USB Listener")
+                }
+            }
+            .sheet(isPresented: $showDocumentPicker) {
+                DocumentPicker { urls in
+                    server.enqueuePickedDocuments(urls)
+                }
+            }
+            .sheet(isPresented: $showPhotoPicker) {
+                PhotoPicker { results in
+                    server.enqueuePickedPhotos(results)
+                }
+            }
+            .alert(
+                "CableDrop",
+                isPresented: Binding(
+                    get: { server.alertMessage != nil },
+                    set: { if !$0 { server.alertMessage = nil } }
+                )
+            ) {
+                Button("OK", role: .cancel) {
+                    server.alertMessage = nil
+                }
+            } message: {
+                Text(server.alertMessage ?? "")
+            }
+        }
+    }
+
+    // MARK: - Sections
+
+    private var connectionSection: some View {
+        Section {
+            HStack(spacing: 12) {
+                Circle()
+                    .fill(statusColor)
+                    .frame(width: 12, height: 12)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(statusTitle)
+                        .font(.headline)
+                    Text(statusSubtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                Text("USB :\(WireProtocol.usbPort)")
+                    .font(.caption2.monospaced())
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.secondary.opacity(0.15))
+                    .clipShape(Capsule())
+            }
+            .padding(.vertical, 4)
+
+            Toggle("Auto-Resume Queue on Reconnect", isOn: $server.autoResumeOnReconnect)
+                .font(.subheadline)
+        } header: {
+            Text("USB Connection")
+        } footer: {
+            Text("Keep CableDrop open in the foreground during USB transfers. The screen stays awake automatically while a transfer is active.")
+        }
+    }
+
+    private func activeTransferSection(_ progress: ActiveTransferProgress) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Label(
+                        progress.direction.rawValue,
+                        systemImage: progress.direction == .sending ? "arrow.up.circle.fill" : "arrow.down.circle.fill"
+                    )
+                    .font(.headline)
+                    .foregroundStyle(progress.direction == .sending ? .blue : .green)
+
+                    Spacer()
+
+                    Text("\(progress.currentFileIndex) / \(max(1, progress.totalFileCount))")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+
+                Text(progress.currentFileName)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(2)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    ProgressView(value: progress.currentFileFraction)
+                        .tint(progress.direction == .sending ? .blue : .green)
+                    HStack {
+                        Text(progress.statusMessage)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text("\(Int((progress.currentFileFraction * 100).rounded()))%")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                if progress.totalFileCount > 1 {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ProgressView(value: progress.batchFraction)
+                            .tint(.secondary)
+                        HStack {
+                            Text("Overall: \(TransferFormatters.bytes(progress.batchBytesTransferred)) / \(TransferFormatters.bytes(progress.batchTotalBytes))")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text("\(Int((progress.batchFraction * 100).rounded()))%")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                HStack {
+                    Label(TransferFormatters.speedMBps(progress.speedBytesPerSec), systemImage: "speedometer")
+                        .font(.subheadline.monospacedDigit().weight(.semibold))
+                    Spacer()
+                    Label("ETA \(TransferFormatters.eta(progress.etaSeconds))", systemImage: "clock")
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+
+                Button(role: .destructive) {
+                    server.cancelActiveTransfer()
+                } label: {
+                    Label("Cancel Transfer", systemImage: "xmark.circle.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.red)
+            }
+            .padding(.vertical, 4)
+        } header: {
+            Text("Active Transfer")
+        }
+    }
+
+    private var sendActionsSection: some View {
+        Section {
+            if server.isPreparingMedia {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("Preparing original files without transcoding...")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 4)
+            }
+
+            HStack(spacing: 12) {
+                Button {
+                    showDocumentPicker = true
+                } label: {
+                    VStack(spacing: 6) {
+                        Image(systemName: "folder.fill")
+                            .font(.title2)
+                        Text("Files & Folders")
+                            .font(.subheadline.weight(.semibold))
+                        Text("Direct Stream")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                }
+                .buttonStyle(.bordered)
+                .disabled(server.isPreparingMedia)
+
+                Button {
+                    showPhotoPicker = true
+                } label: {
+                    VStack(spacing: 6) {
+                        Image(systemName: "photo.on.rectangle.angled")
+                            .font(.title2)
+                        Text("Photos & Videos")
+                            .font(.subheadline.weight(.semibold))
+                        Text("HEIC / RAW / ProRes")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(server.isPreparingMedia)
+            }
+            .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+        } header: {
+            Text("Send to Windows PC")
+        }
+    }
+
+    private var outgoingQueueSection: some View {
+        Section {
+            HStack {
+                let totalSize = server.queuedOutgoingItems.reduce(UInt64(0)) { $0 + $1.fileSize }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(server.queuedOutgoingItems.count) item(s) waiting")
+                        .font(.subheadline.weight(.semibold))
+                    Text(TransferFormatters.bytes(totalSize))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if server.activeProgress == nil {
+                    Button("Send Now") {
+                        server.startSendingQueue()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!server.connectionState.isConnected)
+
+                    Button("Clear", role: .destructive) {
+                        server.clearOutgoingQueue()
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+
+            ForEach(server.queuedOutgoingItems.prefix(6)) { item in
+                HStack {
+                    Image(systemName: item.isDirectory ? "folder" : "doc")
+                        .foregroundStyle(.secondary)
+                    Text(item.relativePath)
+                        .font(.caption)
+                        .lineLimit(1)
+                    Spacer()
+                    Text(item.isDirectory ? "Folder" : TransferFormatters.bytes(item.fileSize))
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if server.queuedOutgoingItems.count > 6 {
+                Text("and \(server.queuedOutgoingItems.count - 6) more item(s)...")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("Outgoing Queue")
+        }
+    }
+
+    private var receivedFilesSection: some View {
+        Section {
+            if unsavedMediaCount > 1 {
+                Button {
+                    server.saveAllMediaToPhotos()
+                } label: {
+                    Label("Save All \(unsavedMediaCount) Photos/Videos to Photo Library", systemImage: "square.and.arrow.down.on.square")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+            }
+
+            if server.receivedFiles.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("No received files yet")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text("Files sent from Windows appear here and in Files > On My iPhone > CableDrop.")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(.vertical, 6)
+            } else {
+                ForEach(server.receivedFiles) { record in
+                    HStack(spacing: 10) {
+                        Image(systemName: iconName(for: record))
+                            .font(.title3)
+                            .foregroundStyle(record.isMedia ? .blue : .secondary)
+                            .frame(width: 28)
+
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(record.relativePath)
+                                .font(.subheadline.weight(.medium))
+                                .lineLimit(2)
+                            HStack(spacing: 8) {
+                                Text(TransferFormatters.bytes(record.fileSize))
+                                if record.sha256Hex != nil {
+                                    Label("SHA-256", systemImage: "checkmark.shield.fill")
+                                        .foregroundStyle(.green)
+                                }
+                            }
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        }
+
+                        Spacer()
+
+                        if record.isMedia {
+                            if record.savedToPhotos {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(.green)
+                                    .accessibilityLabel("Saved to Photos")
+                            } else {
+                                Button {
+                                    server.saveRecordToPhotos(record)
+                                } label: {
+                                    Image(systemName: "photo.badge.plus")
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .accessibilityLabel("Save to Photo Library")
+                            }
+                        }
+
+                        ShareLink(item: record.localURL) {
+                            Image(systemName: "square.and.arrow.up")
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        Button(role: .destructive) {
+                            server.deleteReceivedFile(record)
+                        } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                    }
+                }
+            }
+        } header: {
+            HStack {
+                Text("Received Files")
+                Spacer()
+                Button("Refresh") {
+                    server.refreshReceivedFiles()
+                }
+                .font(.caption)
+            }
+        } footer: {
+            Text("Saved directly to Files > On My iPhone > CableDrop.")
+        }
+    }
+
+    private var activityLogSection: some View {
+        Section {
+            DisclosureGroup("Activity Log (\(server.logs.count))", isExpanded: $showActivityLog) {
+                if server.logs.isEmpty {
+                    Text("No events recorded.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(server.logs.prefix(40)) { entry in
+                        HStack(alignment: .top, spacing: 6) {
+                            Text(entry.timestamp, style: .time)
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                            Text(entry.message)
+                                .font(.caption2)
+                                .foregroundStyle(entry.isError ? .red : .primary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Helpers
+
+    private var statusColor: Color {
+        switch server.connectionState {
+        case .connected: return .green
+        case .listening: return .orange
+        case .starting: return .yellow
+        case .error: return .red
+        }
+    }
+
+    private var statusTitle: String {
+        switch server.connectionState {
+        case .connected(let peerName, _):
+            return "Connected to \(peerName)"
+        case .listening:
+            return "Waiting for Windows PC"
+        case .starting:
+            return "Starting USB Server..."
+        case .error:
+            return "USB Server Error"
+        }
+    }
+
+    private var statusSubtitle: String {
+        switch server.connectionState {
+        case .connected:
+            return "Direct USB TCP link active (usbmuxd)"
+        case .listening:
+            return "Plug in USB cable and launch CableDrop on Windows"
+        case .starting:
+            return "Binding 127.0.0.1:\(WireProtocol.usbPort)"
+        case .error(let msg):
+            return msg
+        }
+    }
+
+    private func iconName(for record: ReceivedFileRecord) -> String {
+        if record.isVideo { return "video.fill" }
+        if record.isPhoto { return "photo.fill" }
+        return "doc.fill"
+    }
+}
+```
